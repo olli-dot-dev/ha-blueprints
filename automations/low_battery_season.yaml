@@ -1,0 +1,139 @@
+blueprint:
+  name: Low battery level detection & notification (mit saisonalem Label-Ausschluss)
+  description: >-
+    Prüft regelmäßig alle Sensoren mit der Geräteklasse 'battery' auf einen
+    Schwellenwert und führt bei Unterschreitung eine Aktion aus.
+    Erweiterung: In einem frei wählbaren Zeitraum (z. B. Winter) werden alle
+    Entitäten und Geräte mit einem bestimmten Label ignoriert.
+    Basiert auf dem Blueprint von sbyx
+    (https://gist.github.com/sbyx/1f6f434f0903b872b84c4302637d0890).
+  domain: automation
+    source_url: https://github.com/olli-dot-dev/ha-blueprints/blob/main/blueprints/automation/olli-dot-dev/low_battery_season.yaml
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    threshold:
+      name: Battery warning level threshold
+      description: >-
+        Batteriesensoren unter diesem Wert gelten als schwach (ebenso binäre
+        Batteriesensoren mit Zustand 'on').
+      default: 20
+      selector:
+        number:
+          min: 5
+          max: 100
+          step: 5
+          unit_of_measurement: "%"
+          mode: slider
+    time:
+      name: Time to test on
+      description: Uhrzeit der Prüfung
+      default: "10:00:00"
+      selector:
+        time: {}
+    day:
+      name: Weekday to test on
+      description: "Täglich (0) oder an einem Wochentag (1: Montag ... 7: Sonntag)"
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 7
+          step: 1
+          mode: slider
+    exclude:
+      name: Excluded Sensors
+      description: >-
+        Batteriesensoren, die immer ausgeschlossen werden (z. B. Smartphone).
+        Nur Entitäten, Geräte müssen aufgeklappt werden.
+      default:
+        entity_id: []
+      selector:
+        target:
+          entity:
+            - device_class: battery
+    season:
+      name: Saisonaler Ausschluss
+      icon: mdi:snowflake
+      collapsed: true
+      input:
+        season_label:
+          name: Label
+          description: >-
+            Entitäten und Geräte mit diesem Label werden im Zeitraum unten
+            ignoriert (z. B. 'Winter'). Leer lassen, um die Funktion zu
+            deaktivieren.
+          default: ""
+          selector:
+            label: {}
+        season_start:
+          name: Beginn
+          description: >-
+            Erster Tag des Zeitraums. Das Jahr wird ignoriert, der Zeitraum
+            wiederholt sich jährlich.
+          default: "2000-11-01"
+          selector:
+            date: {}
+        season_end:
+          name: Ende
+          description: >-
+            Letzter Tag des Zeitraums (einschließlich). Darf vor dem Beginn
+            liegen, dann läuft der Zeitraum über den Jahreswechsel.
+          default: "2000-03-31"
+          selector:
+            date: {}
+    actions:
+      name: Actions
+      description: >-
+        Benachrichtigungen o. Ä. {{sensors}} enthält die Namen der Sensoren mit
+        schwacher Batterie.
+      selector:
+        action: {}
+
+variables:
+  day: !input day
+  threshold: !input threshold
+  exclude: !input exclude
+  season_label: !input season_label
+  season_start: !input season_start
+  season_end: !input season_end
+  season_active: >-
+    {%- set today = now().strftime('%m-%d') -%}
+    {%- set s = (season_start | string)[5:10] -%}
+    {%- set e = (season_end | string)[5:10] -%}
+    {%- set in_range = (s <= today <= e) if s <= e else (today >= s or today <= e) -%}
+    {{ season_label not in [none, ''] and in_range }}
+  sensors: >-
+    {%- set ex = exclude.entity_id if exclude.entity_id is list else [exclude.entity_id] -%}
+    {%- set ns = namespace(excluded=ex, sensors=[]) -%}
+    {%- if season_active -%}
+      {%- set ns.excluded = ns.excluded + label_entities(season_label) -%}
+      {%- for device in label_devices(season_label) -%}
+        {%- set ns.excluded = ns.excluded + device_entities(device) -%}
+      {%- endfor -%}
+    {%- endif -%}
+    {%- for state in states.sensor | selectattr('attributes.device_class', '==', 'battery') -%}
+      {%- if 0 <= state.state | int(-1) < threshold | int and state.entity_id not in ns.excluded -%}
+        {%- set ns.sensors = ns.sensors + [state.name ~ ' (' ~ state.state ~ ' %)'] -%}
+      {%- endif -%}
+    {%- endfor -%}
+    {%- for state in states.binary_sensor | selectattr('attributes.device_class', '==', 'battery') | selectattr('state', '==', 'on') -%}
+      {%- if state.entity_id not in ns.excluded -%}
+        {%- set ns.sensors = ns.sensors + [state.name] -%}
+      {%- endif -%}
+    {%- endfor -%}
+    {{ ns.sensors | join(', ') }}
+
+triggers:
+  - trigger: time
+    at: !input time
+
+conditions:
+  - condition: template
+    value_template: "{{ sensors != '' and (day | int == 0 or day | int == now().isoweekday()) }}"
+
+actions:
+  - choose: []
+    default: !input actions
+
+mode: single
