@@ -3,8 +3,9 @@ blueprint:
   description: >-
     Prüft regelmäßig alle Sensoren mit der Geräteklasse 'battery' auf einen
     Schwellenwert und führt bei Unterschreitung eine Aktion aus.
-    Erweiterung: In einem frei wählbaren Zeitraum (z. B. Winter) werden alle
-    Entitäten und Geräte mit einem bestimmten Label ignoriert.
+    Erweiterung: In einem Zeitraum (jährlich wiederkehrend oder fest mit Jahr)
+    werden alle Entitäten und Geräte mit einem bestimmten Label ignoriert,
+    z. B. 'Winter'.
     Basiert auf dem Blueprint von sbyx
     (https://gist.github.com/sbyx/1f6f434f0903b872b84c4302637d0890).
   domain: automation
@@ -66,20 +67,111 @@ blueprint:
           default: ""
           selector:
             label: {}
-        season_start:
-          name: Beginn
+        season_mode:
+          name: Art des Zeitraums
           description: >-
-            Erster Tag des Zeitraums. Das Jahr wird ignoriert, der Zeitraum
-            wiederholt sich jährlich.
-          default: "2000-11-01"
+            Jährlich wiederkehrend: gilt jedes Jahr zwischen Tag/Monat Beginn und
+            Ende, auch über den Jahreswechsel (z. B. 1. November bis 1. März).
+            Fester Zeitraum: gilt nur einmal zwischen zwei konkreten Daten mit Jahr.
+          default: recurring
+          selector:
+            select:
+              options:
+                - label: Jährlich wiederkehrend (Tag und Monat)
+                  value: recurring
+                - label: Fester Zeitraum (mit Jahr)
+                  value: fixed
+        start_day:
+          name: "Wiederkehrend: Beginn Tag"
+          default: 1
+          selector:
+            number:
+              min: 1
+              max: 31
+              step: 1
+              mode: box
+        start_month:
+          name: "Wiederkehrend: Beginn Monat"
+          default: "11"
+          selector:
+            select:
+              mode: dropdown
+              options:
+              - label: Januar
+                value: "1"
+              - label: Februar
+                value: "2"
+              - label: März
+                value: "3"
+              - label: April
+                value: "4"
+              - label: Mai
+                value: "5"
+              - label: Juni
+                value: "6"
+              - label: Juli
+                value: "7"
+              - label: August
+                value: "8"
+              - label: September
+                value: "9"
+              - label: Oktober
+                value: "10"
+              - label: November
+                value: "11"
+              - label: Dezember
+                value: "12"
+        end_day:
+          name: "Wiederkehrend: Ende Tag"
+          description: Letzter Tag des Zeitraums (einschließlich).
+          default: 1
+          selector:
+            number:
+              min: 1
+              max: 31
+              step: 1
+              mode: box
+        end_month:
+          name: "Wiederkehrend: Ende Monat"
+          default: "3"
+          selector:
+            select:
+              mode: dropdown
+              options:
+              - label: Januar
+                value: "1"
+              - label: Februar
+                value: "2"
+              - label: März
+                value: "3"
+              - label: April
+                value: "4"
+              - label: Mai
+                value: "5"
+              - label: Juni
+                value: "6"
+              - label: Juli
+                value: "7"
+              - label: August
+                value: "8"
+              - label: September
+                value: "9"
+              - label: Oktober
+                value: "10"
+              - label: November
+                value: "11"
+              - label: Dezember
+                value: "12"
+        fixed_start:
+          name: "Fest: Beginn"
+          description: Erster Tag des festen Zeitraums.
+          default: "2026-11-01"
           selector:
             date: {}
-        season_end:
-          name: Ende
-          description: >-
-            Letzter Tag des Zeitraums (einschließlich). Darf vor dem Beginn
-            liegen, dann läuft der Zeitraum über den Jahreswechsel.
-          default: "2000-03-31"
+        fixed_end:
+          name: "Fest: Ende"
+          description: Letzter Tag des festen Zeitraums (einschließlich).
+          default: "2027-03-01"
           selector:
             date: {}
     actions:
@@ -95,14 +187,24 @@ variables:
   threshold: !input threshold
   exclude: !input exclude
   season_label: !input season_label
-  season_start: !input season_start
-  season_end: !input season_end
+  season_mode: !input season_mode
+  start_day: !input start_day
+  start_month: !input start_month
+  end_day: !input end_day
+  end_month: !input end_month
+  fixed_start: !input fixed_start
+  fixed_end: !input fixed_end
   season_active: >-
-    {%- set today = now().strftime('%m-%d') -%}
-    {%- set s = (season_start | string)[5:10] -%}
-    {%- set e = (season_end | string)[5:10] -%}
-    {%- set in_range = (s <= today <= e) if s <= e else (today >= s or today <= e) -%}
-    {{ season_label not in [none, ''] and in_range }}
+    {%- set has_label = season_label not in [none, ''] -%}
+    {%- if season_mode == 'fixed' -%}
+      {%- set today = now().strftime('%Y-%m-%d') -%}
+      {{ has_label and (fixed_start | string) <= today <= (fixed_end | string) }}
+    {%- else -%}
+      {%- set today = now().month * 100 + now().day -%}
+      {%- set s = (start_month | int) * 100 + (start_day | int) -%}
+      {%- set e = (end_month | int) * 100 + (end_day | int) -%}
+      {{ has_label and ((s <= today <= e) if s <= e else (today >= s or today <= e)) }}
+    {%- endif -%}
   sensors: >-
     {%- set ex = exclude.entity_id if exclude.entity_id is list else [exclude.entity_id] -%}
     {%- set ns = namespace(excluded=ex, sensors=[]) -%}
