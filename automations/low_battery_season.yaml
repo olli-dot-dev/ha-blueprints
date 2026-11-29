@@ -3,7 +3,7 @@ blueprint:
   description: >-
     Prüft regelmäßig alle Sensoren mit der Geräteklasse 'battery' auf einen
     Schwellenwert und führt bei Unterschreitung eine Aktion aus.
-    Erweiterung: In einem Zeitraum (jährlich wiederkehrend oder fest mit Jahr)
+    Erweiterung: In einem Zeitraum (einmalig oder jedes Jahr wiederkehrend)
     werden alle Entitäten und Geräte mit einem bestimmten Label ignoriert,
     z. B. 'Winter'.
     Basiert auf dem Blueprint von sbyx
@@ -67,131 +67,30 @@ blueprint:
           default: ""
           selector:
             label: {}
-        season_mode:
-          name: Art des Zeitraums
-          description: >-
-            Legt fest, welcher der beiden Zeitraum-Abschnitte unten gilt.
-            Der jeweils andere wird ignoriert.
-          default: recurring
-          selector:
-            select:
-              options:
-                - label: Jährlich wiederkehrend (Tag und Monat)
-                  value: recurring
-                - label: Fester Zeitraum (mit Jahr)
-                  value: fixed
-    season_recurring:
-      name: "Zeitraum: Jährlich wiederkehrend"
-      description: >-
-        Wird nur genutzt, wenn bei 'Art des Zeitraums' die Option
-        'Jährlich wiederkehrend' gewählt ist. Gilt jedes Jahr, auch über den
-        Jahreswechsel.
-      icon: mdi:calendar-refresh
-      collapsed: true
-      input:
-        start_day:
-          name: Beginn Tag
-          default: 1
-          selector:
-            number:
-              min: 1
-              max: 31
-              step: 1
-              mode: box
-        start_month:
-          name: Beginn Monat
-          default: "11"
-          selector:
-            select:
-              mode: dropdown
-              options:
-              - label: Januar
-                value: "1"
-              - label: Februar
-                value: "2"
-              - label: März
-                value: "3"
-              - label: April
-                value: "4"
-              - label: Mai
-                value: "5"
-              - label: Juni
-                value: "6"
-              - label: Juli
-                value: "7"
-              - label: August
-                value: "8"
-              - label: September
-                value: "9"
-              - label: Oktober
-                value: "10"
-              - label: November
-                value: "11"
-              - label: Dezember
-                value: "12"
-        end_day:
-          name: Ende Tag
-          description: Letzter Tag des Zeitraums (einschließlich).
-          default: 1
-          selector:
-            number:
-              min: 1
-              max: 31
-              step: 1
-              mode: box
-        end_month:
-          name: Ende Monat
-          default: "3"
-          selector:
-            select:
-              mode: dropdown
-              options:
-              - label: Januar
-                value: "1"
-              - label: Februar
-                value: "2"
-              - label: März
-                value: "3"
-              - label: April
-                value: "4"
-              - label: Mai
-                value: "5"
-              - label: Juni
-                value: "6"
-              - label: Juli
-                value: "7"
-              - label: August
-                value: "8"
-              - label: September
-                value: "9"
-              - label: Oktober
-                value: "10"
-              - label: November
-                value: "11"
-              - label: Dezember
-                value: "12"
-    season_fixed:
-      name: "Zeitraum: Fest (mit Jahr)"
-      description: >-
-        Wird nur genutzt, wenn bei 'Art des Zeitraums' die Option
-        'Fester Zeitraum' gewählt ist. Gilt nur einmal.
-      icon: mdi:calendar-range
-      collapsed: true
-      input:
-        fixed_start:
+        season_start:
           name: Beginn
           description: >-
-            Erster Tag des festen Zeitraums. Beide Daten müssen gesetzt sein,
+            Erster Tag des Zeitraums. Beginn und Ende müssen gesetzt sein,
             sonst greift der Ausschluss nicht.
           default: ""
           selector:
             date: {}
-        fixed_end:
+        season_end:
           name: Ende
-          description: Letzter Tag des festen Zeitraums (einschließlich).
+          description: Letzter Tag des Zeitraums (einschließlich).
           default: ""
           selector:
             date: {}
+        season_repeat:
+          name: Jedes Jahr wiederholen
+          description: >-
+            An: Das Jahr wird ignoriert, der Zeitraum gilt jedes Jahr. Liegt das
+            Ende vor dem Beginn (z. B. 1. November bis 1. März), läuft er über
+            den Jahreswechsel. Aus: Der Zeitraum gilt nur einmal, genau zwischen
+            den beiden Daten.
+          default: true
+          selector:
+            boolean: {}
     actions:
       name: Actions
       description: >-
@@ -205,24 +104,22 @@ variables:
   threshold: !input threshold
   exclude: !input exclude
   season_label: !input season_label
-  season_mode: !input season_mode
-  start_day: !input start_day
-  start_month: !input start_month
-  end_day: !input end_day
-  end_month: !input end_month
-  fixed_start: !input fixed_start
-  fixed_end: !input fixed_end
+  season_start: !input season_start
+  season_end: !input season_end
+  season_repeat: !input season_repeat
   season_active: >-
     {%- set has_label = season_label not in [none, ''] -%}
-    {%- if season_mode == 'fixed' -%}
-      {%- set today = now().strftime('%Y-%m-%d') -%}
-      {%- set has_dates = fixed_start not in [none, ''] and fixed_end not in [none, ''] -%}
-      {{ has_label and has_dates and (fixed_start | string) <= today <= (fixed_end | string) }}
+    {%- set has_dates = season_start not in [none, ''] and season_end not in [none, ''] -%}
+    {%- if not (has_label and has_dates) -%}
+      {{ false }}
+    {%- elif season_repeat -%}
+      {%- set today = now().strftime('%m-%d') -%}
+      {%- set s = (season_start | string)[5:10] -%}
+      {%- set e = (season_end | string)[5:10] -%}
+      {{ (s <= today <= e) if s <= e else (today >= s or today <= e) }}
     {%- else -%}
-      {%- set today = now().month * 100 + now().day -%}
-      {%- set s = (start_month | int) * 100 + (start_day | int) -%}
-      {%- set e = (end_month | int) * 100 + (end_day | int) -%}
-      {{ has_label and ((s <= today <= e) if s <= e else (today >= s or today <= e)) }}
+      {%- set today = now().strftime('%Y-%m-%d') -%}
+      {{ (season_start | string) <= today <= (season_end | string) }}
     {%- endif -%}
   sensors: >-
     {%- set ex = exclude.entity_id if exclude.entity_id is list else [exclude.entity_id] -%}
