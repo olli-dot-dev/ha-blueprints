@@ -61,7 +61,7 @@ blueprint:
         season_label:
           name: Label
           description: >-
-            Entitäten und Geräte mit diesem Label werden im Zeitraum unten
+            Entitäten und Geräte mit diesem Label werden im gewählten Zeitraum
             ignoriert (z. B. 'Winter'). Leer lassen, um die Funktion zu
             deaktivieren.
           default: ""
@@ -70,9 +70,8 @@ blueprint:
         season_mode:
           name: Art des Zeitraums
           description: >-
-            Jährlich wiederkehrend: gilt jedes Jahr zwischen Tag/Monat Beginn und
-            Ende, auch über den Jahreswechsel (z. B. 1. November bis 1. März).
-            Fester Zeitraum: gilt nur einmal zwischen zwei konkreten Daten mit Jahr.
+            Legt fest, welcher der beiden Zeitraum-Abschnitte unten gilt.
+            Der jeweils andere wird ignoriert.
           default: recurring
           selector:
             select:
@@ -81,8 +80,17 @@ blueprint:
                   value: recurring
                 - label: Fester Zeitraum (mit Jahr)
                   value: fixed
+    season_recurring:
+      name: "Zeitraum: Jährlich wiederkehrend"
+      description: >-
+        Wird nur genutzt, wenn bei 'Art des Zeitraums' die Option
+        'Jährlich wiederkehrend' gewählt ist. Gilt jedes Jahr, auch über den
+        Jahreswechsel.
+      icon: mdi:calendar-refresh
+      collapsed: true
+      input:
         start_day:
-          name: "Wiederkehrend: Beginn Tag"
+          name: Beginn Tag
           default: 1
           selector:
             number:
@@ -91,7 +99,7 @@ blueprint:
               step: 1
               mode: box
         start_month:
-          name: "Wiederkehrend: Beginn Monat"
+          name: Beginn Monat
           default: "11"
           selector:
             select:
@@ -122,7 +130,7 @@ blueprint:
               - label: Dezember
                 value: "12"
         end_day:
-          name: "Wiederkehrend: Ende Tag"
+          name: Ende Tag
           description: Letzter Tag des Zeitraums (einschließlich).
           default: 1
           selector:
@@ -132,7 +140,7 @@ blueprint:
               step: 1
               mode: box
         end_month:
-          name: "Wiederkehrend: Ende Monat"
+          name: Ende Monat
           default: "3"
           selector:
             select:
@@ -162,16 +170,26 @@ blueprint:
                 value: "11"
               - label: Dezember
                 value: "12"
+    season_fixed:
+      name: "Zeitraum: Fest (mit Jahr)"
+      description: >-
+        Wird nur genutzt, wenn bei 'Art des Zeitraums' die Option
+        'Fester Zeitraum' gewählt ist. Gilt nur einmal.
+      icon: mdi:calendar-range
+      collapsed: true
+      input:
         fixed_start:
-          name: "Fest: Beginn"
-          description: Erster Tag des festen Zeitraums.
-          default: "2026-11-01"
+          name: Beginn
+          description: >-
+            Erster Tag des festen Zeitraums. Beide Daten müssen gesetzt sein,
+            sonst greift der Ausschluss nicht.
+          default: ""
           selector:
             date: {}
         fixed_end:
-          name: "Fest: Ende"
+          name: Ende
           description: Letzter Tag des festen Zeitraums (einschließlich).
-          default: "2027-03-01"
+          default: ""
           selector:
             date: {}
     actions:
@@ -198,7 +216,8 @@ variables:
     {%- set has_label = season_label not in [none, ''] -%}
     {%- if season_mode == 'fixed' -%}
       {%- set today = now().strftime('%Y-%m-%d') -%}
-      {{ has_label and (fixed_start | string) <= today <= (fixed_end | string) }}
+      {%- set has_dates = fixed_start not in [none, ''] and fixed_end not in [none, ''] -%}
+      {{ has_label and has_dates and (fixed_start | string) <= today <= (fixed_end | string) }}
     {%- else -%}
       {%- set today = now().month * 100 + now().day -%}
       {%- set s = (start_month | int) * 100 + (start_day | int) -%}
